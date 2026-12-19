@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Catat titik UMKM</title>
+<meta name="description" content="Catat lokasi UMKM dengan titik GPS, jenis usaha, dan waktu simpan. Hasilnya bisa diunduh sebagai CSV.">
+<meta name="theme-color" content="#EDF1EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1714" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Catat UMKM">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Reset dasar untuk halaman mandiri */
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); color-scheme: light; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+
+:root {
+  /* Tata letak: satu kolom ala alat survei lapangan. Panel sinyal GPS di atas, riwayat catatan per hari di tengah, tombol catat menempel di bawah supaya terjangkau ibu jari. */
+  --bg: #EDF1EE;
+  --surface: #FFFFFF;
+  --ink: #13231D;
+  --muted: #586B63;
+  --line: #D2DBD6;
+  --ctl: #7C8E86;
+  --ring: #BFCCC5;
+  --accent: #0B6B5B;
+  --on-accent: #FFFFFF;
+  --accent-soft: #D9EEE8;
+  --good: #17743A;
+  --good-soft: #DDF1E3;
+  --warn: #8A5000;
+  --warn-soft: #FBEBCB;
+  --bad: #B3261E;
+  --bad-soft: #FADBD8;
+  --scrim: rgba(10, 20, 16, 0.5);
+  --font-ui: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1714; --surface: #16231F; --ink: #E5EEE9; --muted: #93A69D; --line: #2A3A33;
+    --ctl: #6A8076; --ring: #2F433A; --accent: #4CCFB3; --on-accent: #052019; --accent-soft: #17352E;
+    --good: #62D68F; --good-soft: #163524; --warn: #F2B24C; --warn-soft: #3A2E12;
+    --bad: #FF8F85; --bad-soft: #3E1B19; --scrim: rgba(0, 0, 0, 0.65);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1714; --surface: #16231F; --ink: #E5EEE9; --muted: #93A69D; --line: #2A3A33;
+  --ctl: #6A8076; --ring: #2F433A; --accent: #4CCFB3; --on-accent: #052019; --accent-soft: #17352E;
+  --good: #62D68F; --good-soft: #163524; --warn: #F2B24C; --warn-soft: #3A2E12;
+  --bad: #FF8F85; --bad-soft: #3E1B19; --scrim: rgba(0, 0, 0, 0.65);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 15px/1.5 var(--font-body);
+  padding-block: 12px 128px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { max-width: 560px; margin-inline: auto; display: grid; gap: 16px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font: 700 22px/1.2 var(--font-ui); letter-spacing: -0.01em; }
+.mono { font-family: var(--font-data); font-weight: 500; font-variant-numeric: tabular-nums; }
+.label {
+  display: block; font: 600 12px/1.3 var(--font-ui); letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--muted);
+}
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+
+/* Panel sinyal */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 14px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.signal-body { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.reticle-wrap { flex: 0 0 180px; max-width: 100%; }
+.reticle { width: 100%; max-width: 180px; height: auto; display: block; }
+.cap { margin: 4px 0 0; text-align: center; font: 500 12px var(--font-ui); color: var(--muted); max-width: 180px; }
+.readout { flex: 1 1 130px; min-width: 0; margin: 0; display: grid; gap: 10px; }
+.readout div { display: grid; gap: 2px; }
+.readout dt { font: 600 11px var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.readout dd { margin: 0; font: 500 17px/1.3 var(--font-data); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.msg { margin: 0; font-size: 14px; color: var(--ink); }
+.hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.tip { margin: 0; font-size: 13px; color: var(--muted); padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* Reticle SVG */
+.ring { fill: none; stroke: var(--ring); stroke-width: 1; }
+.axis { stroke: var(--ring); stroke-width: 1; stroke-dasharray: 2 4; }
+.rl { font: 500 12px var(--font-data); fill: var(--muted); text-anchor: middle; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.acc { stroke-width: 1.5; fill-opacity: 0.18; }
+.q-good .acc { fill: var(--good); stroke: var(--good); }
+.q-warn .acc { fill: var(--warn); stroke: var(--warn); }
+.q-bad .acc { fill: var(--bad); stroke: var(--bad); }
+.q-none .acc { display: none; }
+.over .acc { stroke-dasharray: 4 3; }
+.dot { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.q-none .dot { fill: none; stroke: var(--muted); }
+.pulse { fill: none; stroke: var(--accent); stroke-width: 2; display: none; transform-box: fill-box; transform-origin: center; }
+.live .pulse { display: block; animation: pulse 2s ease-out infinite; }
+@keyframes pulse { from { transform: scale(1); opacity: 0.7; } to { transform: scale(3.6); opacity: 0; } }
+
+/* Chip */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 999px;
+  font: 600 12px var(--font-ui); background: var(--bg); color: var(--muted); border: 1px solid var(--line); white-space: nowrap;
+}
+.chip.good { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.chip.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.chip.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+.chip.busy::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: 0.25; } }
+
+/* Tombol */
+.btn {
+  min-height: 48px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--ctl); background: var(--surface);
+  color: var(--ink); font: 600 15px var(--font-ui); cursor: pointer;
+}
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.btn.big { width: 100%; min-height: 58px; font-size: 18px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.link {
+  min-height: 44px; padding: 0 6px; background: none; border: 0; color: var(--accent);
+  font: 600 14px var(--font-ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.link[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+/* Riwayat */
+.log-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.log-actions { display: flex; align-items: center; gap: 6px; }
+.log-actions .btn { min-height: 44px; }
+.day {
+  display: flex; justify-content: space-between; gap: 12px; margin: 20px 0 2px;
+  font: 600 12px/1.3 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.entries { list-style: none; margin: 0; padding: 0; }
+.entry { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: start; }
+.entry .t { font: 500 14px/1.6 var(--font-data); color: var(--muted); }
+.name { margin: 0; font: 600 16px/1.3 var(--font-ui); overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 0; font: 500 13px var(--font-data); color: var(--muted); }
+.meta .ll { flex-basis: 100%; }
+.tag { font: 600 12px var(--font-ui); background: var(--accent-soft); color: var(--accent); padding: 2px 8px; border-radius: 999px; }
+.tag.soft { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.del { min-height: 44px; padding: 0 8px; background: none; border: 0; color: var(--muted); font: 600 13px var(--font-ui); cursor: pointer; }
+.del.armed { color: var(--bad); text-decoration: underline; text-underline-offset: 3px; }
+.empty { margin: 8px 0 0; padding: 24px 0; color: var(--muted); border-top: 1px solid var(--line); }
+.csvbox { width: 100%; font: 500 12px/1.5 var(--font-data); background: var(--surface); color: var(--ink); border: 1px solid var(--ctl); border-radius: 10px; padding: 10px; }
+
+/* Dock bawah */
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line);
+  padding-top: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.dock-in { max-width: 560px; margin-inline: auto; }
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100% - 32px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px;
+  font: 500 14px var(--font-ui); z-index: 5; text-align: center;
+}
+
+/* Formulir (pop up) */
+dialog {
+  border: 0; padding: 0; background: var(--surface); color: var(--ink); width: 100%; max-width: 560px;
+  margin: auto auto 0; border-radius: 18px 18px 0 0; max-height: 92vh; max-height: 92dvh; overflow: auto;
+}
+dialog::backdrop { background: var(--scrim); }
+@media (min-width: 700px) { dialog { margin: auto; border-radius: 18px; } }
+.sheet-in {
+  padding: 20px max(20px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+  display: grid; gap: 16px;
+}
+.sheet-in h2 { font: 700 20px/1.2 var(--font-ui); }
+form { display: grid; gap: 16px; }
+.field { display: grid; gap: 6px; }
+input[type="text"], select {
+  width: 100%; min-height: 50px; padding: 0 14px; font: 400 16px var(--font-body); color: var(--ink);
+  background: var(--bg); border: 1.5px solid var(--ctl); border-radius: 10px;
+}
+.coordbox { display: grid; gap: 6px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.coordrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.coordval { margin: 0; font: 500 18px/1.3 var(--font-data); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.coordbox .link { justify-self: start; min-height: 40px; padding-left: 0; }
+.err { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-weight: 500; font-size: 14px; }
+.actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<main class="app">
+  <header class="top">
+    <h1>Catat titik UMKM</h1>
+    <button type="button" id="installBtn" class="link" hidden>Pasang aplikasi</button>
+  </header>
+  <p id="iosHint" class="hint" style="margin:0" hidden>Di iPhone: ketuk Bagikan di Safari, lalu pilih Tambah ke Layar Utama.</p>
+
+  <section class="panel" aria-labelledby="sigTitle">
+    <div class="panel-head">
+      <h2 id="sigTitle" class="label">Sinyal GPS</h2>
+      <span id="gpsChip" class="chip">Belum aktif</span>
+    </div>
+    <div class="signal-body">
+      <div class="reticle-wrap">
+        <svg id="reticle" class="reticle q-none" viewBox="0 0 220 220" role="img" aria-label="Belum ada titik GPS">
+          <circle id="accCircle" class="acc" cx="110" cy="110" r="0"></circle>
+          <g id="rings"></g>
+          <line class="axis" x1="110" y1="8" x2="110" y2="212"></line>
+          <line class="axis" x1="8" y1="110" x2="212" y2="110"></line>
+          <circle class="pulse" cx="110" cy="110" r="5"></circle>
+          <circle class="dot" cx="110" cy="110" r="5"></circle>
+        </svg>
+        <p class="cap">Cincin dalam meter</p>
+      </div>
+      <dl class="readout">
+        <div><dt>Latitude</dt><dd id="rLat">—</dd></div>
+        <div><dt>Longitude</dt><dd id="rLng">—</dd></div>
+        <div><dt>Akurasi</dt><dd id="rAcc">—</dd></div>
+        <div><dt>Diperbarui</dt><dd id="rAge">—</dd></div>
+      </dl>
+    </div>
+    <p id="gpsMsg" class="msg"></p>
+    <button type="button" id="gpsBtn" class="btn">Aktifkan GPS</button>
+    <p class="tip">Nyalakan juga Bluetooth, data seluler, dan Wi-Fi di pengaturan HP, walau tidak tersambung ke jaringan apa pun. Ketiganya membantu HP menentukan posisi lebih tepat.<span id="wakeNote" hidden> Layar tetap menyala selama GPS aktif.</span></p>
+  </section>
+
+  <section aria-labelledby="logTitle">
+    <div class="log-head">
+      <h2 id="logTitle" class="label">Tercatat · <span id="count" class="mono">0</span></h2>
+      <div class="log-actions">
+        <button type="button" id="copyBtn" class="link" disabled>Salin CSV</button>
+        <button type="button" id="shareBtn" class="link" disabled hidden>Bagikan</button>
+        <button type="button" id="dlBtn" class="btn" disabled>Unduh CSV</button>
+      </div>
+    </div>
+    <p id="storeNote" class="hint" hidden></p>
+    <div id="csvWrap" hidden>
+      <textarea id="csvBox" class="csvbox" rows="6" readonly aria-label="Isi CSV"></textarea>
+      <button type="button" id="csvClose" class="link">Tutup</button>
+    </div>
+    <div id="list"></div>
+  </section>
+</main>
+
+<div class="dock">
+  <div class="dock-in">
+    <button type="button" id="catatBtn" class="btn primary big">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"></path><circle cx="12" cy="9.5" r="2.5"></circle></svg>
+      Catat titik di sini
+    </button>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <div class="sheet-in">
+    <h2 id="sheetTitle">Catat UMKM</h2>
+    <form id="form" novalidate>
+      <div id="coordFix" class="coordbox" hidden>
+        <div class="coordrow">
+          <span class="label">Titik GPS</span>
+          <span id="fixChip" class="chip"></span>
+        </div>
+        <p id="fixVal" class="coordval"></p>
+        <button type="button" id="toManual" class="link">Isi koordinat manual</button>
+      </div>
+      <div id="coordManual" class="field" hidden>
+        <label class="label" for="koor">Koordinat</label>
+        <input id="koor" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="-6.229700, 106.910000">
+        <p class="hint">Tempel dari Google Maps. Urutannya latitude dulu, lalu longitude.</p>
+        <button type="button" id="toFix" class="link" hidden>Pakai titik GPS</button>
+      </div>
+      <div class="field">
+        <label class="label" for="nama">Nama UMKM</label>
+        <input id="nama" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" placeholder="Contoh: Warung Bu Tini">
+      </div>
+      <div class="field">
+        <label class="label" for="jenis">Jenis usaha</label>
+        <select id="jenis"></select>
+      </div>
+      <p id="formErr" class="err" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="cancel" class="btn">Batal</button>
+        <button type="submit" id="saveBtn" class="btn primary">Simpan</button>
+      </div>
+      <p class="hint" style="margin:0">Waktu tercatat otomatis saat kamu menekan Simpan.</p>
+    </form>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  'use strict';
+
+  const TYPES = ['Kafe', 'Warung makan', 'Restoran', 'Cloud kitchen', 'Food court'];
+  const LS_KEY = 'catat-titik-umkm-v1';
+  const STALE_MS = 30000;
+  const $ = (id) => document.getElementById(id);
+  const pad = (n) => String(n).padStart(2, '0');
+  const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+  /* ---------- util ---------- */
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    if (props) {
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class') el.className = v;
+        else if (k === 'text') el.textContent = v;
+        else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+        else el.setAttribute(k, v);
+      }
+    }
+    for (const kid of kids) { if (kid != null && kid !== false) el.append(kid); }
+    return el;
+  }
+  function isoLocal(d) {
+    const off = -d.getTimezoneOffset(), sign = off >= 0 ? '+' : '-', a = Math.abs(off);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) +
+      sign + pad(Math.floor(a / 60)) + ':' + pad(a % 60);
+  }
+  const dateKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  function dayTitle(ms) {
+    const d = new Date(ms), today = new Date(), y = new Date();
+    y.setDate(today.getDate() - 1);
+    const base = HARI[d.getDay()] + ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear();
+    const k = dateKey(d);
+    if (k === dateKey(today)) return 'Hari ini · ' + base;
+    if (k === dateKey(y)) return 'Kemarin · ' + base;
+    return base;
+  }
+  const hm = (ms) => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const round6 = (n) => Math.round(n * 1e6) / 1e6;
+  const fmt6 = (n) => (Number.isFinite(n) ? n.toFixed(6) : '');
+  function ageText(ms) {
+    const s = Math.round(ms / 1000);
+    if (s < 2) return 'baru saja';
+    if (s < 60) return s + ' dtk lalu';
+    return Math.floor(s / 60) + ' mnt lalu';
+  }
+  function quality(acc) { return acc <= 10 ? 'good' : acc <= 25 ? 'warn' : 'bad'; }
+  const QLABEL = { good: 'Akurat', warn: 'Cukup', bad: 'Kurang akurat' };
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
+  }
+
+  /* ---------- penyimpanan ---------- */
+  const state = { mode: 'loading', db: null, items: [], loaded: false, armed: null, note: '' };
+  let resolveReady;
+  const ready = new Promise((r) => { resolveReady = r; });
+
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function persistLocal() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state.items)); return true; } catch (e) { return false; }
+  }
+  function normalize(id, x) {
+    x = x || {};
+    return {
+      id: id,
+      nama: String(x.nama == null ? '' : x.nama),
+      jenis: String(x.jenis == null ? '' : x.jenis),
+      lat: Number(x.lat),
+      lng: Number(x.lng),
+      akurasi: x.akurasi == null ? null : Number(x.akurasi),
+      sumber: x.sumber === 'manual' ? 'manual' : 'gps',
+      waktu_ms: Number(x.waktu_ms) || 0,
+      waktu_iso: String(x.waktu_iso == null ? '' : x.waktu_iso)
+    };
+  }
+  async function storeAdd(rec) {
+    const id = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    const body = { nama: rec.nama, jenis: rec.jenis, lat: rec.lat, lng: rec.lng, akurasi: rec.akurasi, sumber: rec.sumber, waktu_ms: rec.waktu_ms, waktu_iso: rec.waktu_iso };
+    if (state.mode === 'db') {
+      await state.db.doc('umkm/' + id).set(body);
+      return { persisted: true };
+    }
+    state.items = [normalize(id, body)].concat(state.items);
+    const ok = persistLocal();
+    render();
+    return { persisted: ok };
+  }
+  async function storeRemove(id) {
+    if (state.mode === 'db') {
+      await state.db.doc('umkm/' + id).delete();
+    } else {
+      state.items = state.items.filter((x) => x.id !== id);
+      persistLocal();
+      render();
+    }
+  }
+  async function boot() {
+    render();
+    let db = null;
+    const c = window.claude;
+    if (c && typeof c.use === 'function') {
+      try {
+        db = await Promise.race([c.use('db'), new Promise((r) => setTimeout(() => r(null), 10000))]);
+      } catch (e) { db = null; }
+    }
+    if (db) {
+      state.mode = 'db';
+      state.db = db;
+      const timer = setTimeout(() => {
+        state.note = 'Belum tersambung ke penyimpanan. Catatan yang tampil bisa belum terbaru.';
+        renderNote();
+      }, 10000);
+      db.collection('umkm').orderBy('waktu_ms', 'desc').onSnapshot((snap) => {
+        if (!snap.metadata.fromCache) { clearTimeout(timer); state.note = ''; }
+        state.items = snap.docs.map((d) => normalize(d.id, d.data()));
+        state.loaded = true;
+        render();
+      }, (err) => {
+        clearTimeout(timer);
+        state.loaded = true;
+        state.note = 'Penyimpanan tidak bisa dibaca (' + ((err && err.code) || 'error') + ').';
+        render();
+      });
+    } else {
+      state.mode = 'local';
+      state.items = loadLocal().map((x) => normalize(x.id, x));
+      state.loaded = true;
+      state.note = 'Catatan tersimpan di HP ini saja. Unduh CSV secara berkala.';
+    }
+    resolveReady();
+    render();
+  }
+
+  /* ---------- CSV ---------- */
+  const COLS = ['no', 'nama_umkm', 'jenis_usaha', 'latitude', 'longitude', 'akurasi_m', 'sumber', 'waktu_simpan'];
+  function csvCell(v) {
+    const s = v == null ? '' : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function buildCsv() {
+    const rows = state.items.slice().sort((a, b) => a.waktu_ms - b.waktu_ms);
+    const lines = [COLS.join(',')];
+    rows.forEach((r, i) => {
+      lines.push([i + 1, r.nama, r.jenis, fmt6(r.lat), fmt6(r.lng), r.akurasi == null ? '' : r.akurasi, r.sumber, r.waktu_iso].map(csvCell).join(','));
+    });
+    return lines.join('\r\n') + '\r\n';
+  }
+  let dlPromise = null;
+  function getDownloads() {
+    if (!dlPromise) {
+      const c = window.claude;
+      dlPromise = (c && typeof c.use === 'function')
+        ? Promise.resolve(c.use('downloads')).catch(() => null)
+        : Promise.resolve(undefined);
+    }
+    return dlPromise;
+  }
+  async function onDownload() {
+    if (!state.items.length) return;
+    const csv = buildCsv();
+    const name = 'titik-umkm-' + dateKey(new Date()) + '.csv';
+    const dl = await getDownloads();
+    if (dl) {
+      try {
+        await dl.save({ filename: name, data: csv });
+        toast('CSV tersimpan: ' + name);
+      } catch (e) {
+        if (e && e.code === 'declined') return;
+        toast(e && e.code === 'host_unavailable' ? 'Aplikasi ini belum bisa menyimpan file. Pakai Salin CSV.' : 'Gagal mengunduh. Coba Salin CSV.');
+      }
+      return;
+    }
+    if (dl === undefined) {
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = h('a', { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      return;
+    }
+    toast('Unduhan tidak tersedia di sini. Pakai Salin CSV.');
+  }
+  async function onCopy() {
+    if (!state.items.length) return;
+    const csv = buildCsv();
+    try {
+      await navigator.clipboard.writeText(csv);
+      toast('CSV disalin');
+    } catch (e) {
+      $('csvWrap').hidden = false;
+      const box = $('csvBox');
+      box.value = csv;
+      box.focus();
+      box.select();
+      toast('Salin manual dari kotak di bawah');
+    }
+  }
+
+  function canShareFiles() {
+    try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.csv', { type: 'text/csv' })] })); }
+    catch (e) { return false; }
+  }
+  async function onShare() {
+    if (!state.items.length) return;
+    const name = 'titik-umkm-' + dateKey(new Date()) + '.csv';
+    const file = new File([buildCsv()], name, { type: 'text/csv' });
+    try { await navigator.share({ files: [file], title: 'Titik UMKM' }); }
+    catch (e) { if (e && e.name !== 'AbortError') toast('Gagal membagikan. Coba Unduh CSV.'); }
+  }
+
+  /* ---------- GPS ---------- */
+  const gps = { watchId: null, fix: null, status: 'idle', wake: null };
+  const R = (m) => 96 * Math.sqrt(Math.min(m, 50) / 50);
+  const NS = 'http://www.w3.org/2000/svg';
+  function drawRings() {
+    const g = $('rings');
+    [5, 10, 25, 50].forEach((m) => {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', '110'); c.setAttribute('cy', '110'); c.setAttribute('r', R(m).toFixed(1)); c.setAttribute('class', 'ring');
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', '110'); t.setAttribute('y', (110 - R(m) - 3).toFixed(1)); t.setAttribute('class', 'rl');
+      t.textContent = m === 50 ? '50 m' : String(m);
+      g.append(c, t);
+    });
+  }
+  async function requestWake() {
+    try {
+      if ('wakeLock' in navigator && !gps.wake) {
+        gps.wake = await navigator.wakeLock.request('screen');
+        gps.wake.addEventListener('release', () => { gps.wake = null; renderGps(); });
+        renderGps();
+      }
+    } catch (e) { /* ditolak, tidak masalah */ }
+  }
+  function releaseWake() {
+    try { if (gps.wake) gps.wake.release(); } catch (e) { /* abaikan */ }
+    gps.wake = null;
+  }
+  function stopWatch() {
+    if (gps.watchId != null) {
+      try { navigator.geolocation.clearWatch(gps.watchId); } catch (e) { /* abaikan */ }
+      gps.watchId = null;
+    }
+    releaseWake();
+  }
+  function onFix(pos) {
+    const c = pos.coords;
+    gps.fix = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, t: Date.now() };
+    gps.status = 'locked';
+    renderGps();
+  }
+  function onErr(err) {
+    const code = err && err.code;
+    if (code === 1) { stopWatch(); gps.fix = null; gps.status = 'denied'; }
+    else if (code === 2) { if (!gps.fix) gps.status = 'unavailable'; }
+    else if (!gps.fix) { gps.status = 'searching'; }
+    renderGps();
+  }
+  function gpsStart() {
+    if (!('geolocation' in navigator)) { gps.status = 'unsupported'; renderGps(); return; }
+    gps.status = 'searching';
+    gps.fix = null;
+    try {
+      gps.watchId = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+      requestWake();
+    } catch (e) { gps.status = 'denied'; }
+    renderGps();
+  }
+  function gpsToggle() {
+    if (gps.watchId != null) { stopWatch(); gps.fix = null; gps.status = 'idle'; renderGps(); }
+    else gpsStart();
+  }
+  function renderGps() {
+    const f = gps.fix, s = gps.status;
+    const age = f ? Date.now() - f.t : 0;
+    const stale = s === 'locked' && age > STALE_MS;
+    const q = f ? quality(f.acc) : null;
+    let cls = 'chip', txt = '', msg = '';
+    if (s === 'idle') { txt = 'Belum aktif'; msg = 'Tekan Aktifkan GPS, lalu tunggu sampai akurasi di bawah 10 m.'; }
+    else if (s === 'searching') { txt = 'Mencari sinyal'; cls += ' busy'; msg = 'Mencari sinyal. Lebih cepat di tempat terbuka.'; }
+    else if (s === 'locked') {
+      if (stale) { txt = 'Sinyal lama'; cls += ' warn'; msg = 'Sinyal terakhir sudah lama. Titik yang dicatat bisa meleset.'; }
+      else {
+        txt = QLABEL[q]; cls += ' ' + q;
+        msg = q === 'good' ? 'Akurasi bagus. Siap mencatat.' : q === 'warn' ? 'Akurasi cukup. Tunggu sebentar kalau bisa.' : 'Akurasi masih kurang. Pindah ke tempat terbuka atau tunggu sebentar.';
+      }
+    }
+    else if (s === 'denied') { txt = 'Tidak tersedia'; cls += ' bad'; msg = 'Izin lokasi ditolak. Izinkan lokasi untuk aplikasi ini di pengaturan HP, atau isi koordinat manual saat mencatat.'; }
+    else if (s === 'unavailable') { txt = 'Posisi belum ada'; cls += ' warn'; msg = 'Posisi belum tersedia. Cek GPS dan sinyal HP.'; }
+    else if (s === 'unsupported') { txt = 'Tidak didukung'; cls += ' bad'; msg = 'Perangkat ini tidak mendukung lokasi. Isi koordinat manual saat mencatat.'; }
+
+    const chip = $('gpsChip');
+    chip.className = cls;
+    chip.textContent = txt;
+    $('gpsMsg').textContent = msg;
+    $('rLat').textContent = f ? f.lat.toFixed(6) : '—';
+    $('rLng').textContent = f ? f.lng.toFixed(6) : '—';
+    $('rAcc').textContent = f ? '±' + Math.round(f.acc) + ' m' : '—';
+    $('rAge').textContent = f ? ageText(age) : '—';
+    $('gpsBtn').textContent = gps.watchId != null ? 'Matikan GPS' : (s === 'denied' || s === 'unavailable') ? 'Coba lagi' : 'Aktifkan GPS';
+    $('wakeNote').hidden = !gps.wake;
+
+    const svg = $('reticle');
+    let sc = 'reticle ' + (f ? 'q-' + q : 'q-none');
+    if (f && s === 'locked' && !stale) sc += ' live';
+    if (f && f.acc > 50) sc += ' over';
+    svg.setAttribute('class', sc);
+    $('accCircle').setAttribute('r', f ? Math.max(6, R(f.acc)).toFixed(1) : '0');
+    svg.setAttribute('aria-label', f ? 'Akurasi sekitar ' + Math.round(f.acc) + ' meter' : 'Belum ada titik GPS');
+  }
+
+  /* ---------- daftar ---------- */
+  let armTimer;
+  function entryEl(it) {
+    const armed = state.armed === it.id;
+    const ll = Number.isFinite(it.lat) && Number.isFinite(it.lng) ? it.lat.toFixed(6) + ', ' + it.lng.toFixed(6) : 'koordinat tidak valid';
+    const meta = h('p', { class: 'meta' },
+      h('span', { class: 'tag', text: it.jenis || 'Tanpa jenis' }),
+      it.akurasi != null && Number.isFinite(it.akurasi) ? h('span', { text: '±' + Math.round(it.akurasi) + ' m' }) : h('span', { class: 'tag soft', text: 'manual' }),
+      h('span', { class: 'll', text: ll })
+    );
+    const del = h('button', {
+      type: 'button', class: 'del' + (armed ? ' armed' : ''), 'aria-label': 'Hapus ' + it.nama,
+      text: armed ? 'Yakin hapus?' : 'Hapus',
+      onclick: async () => {
+        if (state.armed !== it.id) {
+          state.armed = it.id;
+          clearTimeout(armTimer);
+          armTimer = setTimeout(() => { state.armed = null; renderList(); }, 3500);
+          renderList();
+          return;
+        }
+        state.armed = null;
+        clearTimeout(armTimer);
+        try { await storeRemove(it.id); toast('Catatan dihapus'); }
+        catch (e) { toast('Gagal menghapus. Coba lagi.'); renderList(); }
+      }
+    });
+    return h('li', { class: 'entry' },
+      h('time', { class: 't', text: hm(it.waktu_ms), datetime: it.waktu_iso }),
+      h('div', null, h('p', { class: 'name', text: it.nama || '(tanpa nama)' }), meta),
+      del
+    );
+  }
+  function renderList() {
+    const root = $('list');
+    root.replaceChildren();
+    const items = state.items.slice().sort((a, b) => b.waktu_ms - a.waktu_ms);
+    $('count').textContent = String(items.length);
+    $('dlBtn').disabled = !items.length;
+    $('copyBtn').disabled = !items.length;
+    $('shareBtn').disabled = !items.length;
+    if (state.mode === 'loading' || (state.mode === 'db' && !state.loaded)) {
+      root.append(h('p', { class: 'empty', text: 'Memuat catatan…' }));
+      return;
+    }
+    if (!items.length) {
+      root.append(h('p', { class: 'empty', text: 'Belum ada titik. Berdiri di depan usaha, lalu tekan Catat titik di sini.' }));
+      return;
+    }
+    const counts = {};
+    items.forEach((it) => { const k = dateKey(new Date(it.waktu_ms)); counts[k] = (counts[k] || 0) + 1; });
+    let cur = null, ul = null;
+    items.forEach((it) => {
+      const k = dateKey(new Date(it.waktu_ms));
+      if (k !== cur) {
+        cur = k;
+        root.append(h('h3', { class: 'day' }, h('span', { text: dayTitle(it.waktu_ms) }), h('span', { text: counts[k] + ' titik' })));
+        ul = h('ul', { class: 'entries' });
+        root.append(ul);
+      }
+      ul.append(entryEl(it));
+    });
+  }
+  function renderNote() {
+    const n = $('storeNote');
+    n.textContent = state.note;
+    n.hidden = !state.note;
+  }
+  function render() { renderList(); renderNote(); }
+
+  /* ---------- formulir ---------- */
+  const sheet = $('sheet');
+  let snap = null, manual = false, saving = false;
+
+  function showErr(msg, focusId) {
+    const e = $('formErr');
+    e.textContent = msg;
+    e.hidden = false;
+    if (focusId) $(focusId).focus();
+  }
+  function hideErr() { $('formErr').hidden = true; }
+  function renderCoord() {
+    const manualView = manual || !snap;
+    $('coordFix').hidden = manualView;
+    $('coordManual').hidden = !manualView;
+    $('toFix').hidden = !snap;
+    if (snap) {
+      $('fixVal').textContent = snap.lat.toFixed(6) + ', ' + snap.lng.toFixed(6);
+      const old = Date.now() - snap.t > STALE_MS;
+      const q = quality(snap.acc);
+      const chip = $('fixChip');
+      chip.className = 'chip ' + (old ? 'warn' : q);
+      chip.textContent = old ? 'Sinyal lama' : '±' + Math.round(snap.acc) + ' m · ' + QLABEL[q];
+    }
+  }
+  function openSheet() {
+    snap = gps.fix ? Object.assign({}, gps.fix) : null;
+    manual = !snap;
+    $('nama').value = '';
+    $('jenis').value = '';
+    $('koor').value = '';
+    hideErr();
+    renderCoord();
+    sheet.showModal();
+    $('nama').focus();
+  }
+  function parseCoord(s) {
+    const m = s.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)$/);
+    if (!m) return { error: 'Format koordinat belum benar. Contoh: -6.229700, 106.910000' };
+    const lat = parseFloat(m[1].replace(',', '.')), lng = parseFloat(m[2].replace(',', '.'));
+    if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return { error: 'Koordinat di luar jangkauan. Cek urutannya: latitude dulu, lalu longitude.' };
+    return { lat, lng };
+  }
+  function saveError(err) {
+    const code = err && err.code;
+    if (code === 'quota_exceeded') return 'Penyimpanan penuh. Unduh CSV, lalu hapus catatan lama.';
+    if (code === 'invalid_argument') return 'Catatan tidak bisa disimpan. Hanya pemilik halaman ini yang bisa menulis data.';
+    return 'Gagal menyimpan. Coba lagi.';
+  }
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    const nama = $('nama').value.trim();
+    const jenis = $('jenis').value;
+    if (!nama) { showErr('Isi nama UMKM.', 'nama'); return; }
+    if (!TYPES.includes(jenis)) { showErr('Pilih jenis usaha.', 'jenis'); return; }
+    let pos;
+    if (manual || !snap) {
+      const p = parseCoord($('koor').value);
+      if (p.error) { showErr(p.error, 'koor'); return; }
+      pos = { lat: p.lat, lng: p.lng, akurasi: null, sumber: 'manual' };
+    } else {
+      pos = { lat: snap.lat, lng: snap.lng, akurasi: Math.round(snap.acc), sumber: 'gps' };
+    }
+    const now = new Date();
+    const rec = {
+      nama: nama, jenis: jenis, lat: round6(pos.lat), lng: round6(pos.lng),
+      akurasi: pos.akurasi, sumber: pos.sumber, waktu_ms: now.getTime(), waktu_iso: isoLocal(now)
+    };
+    saving = true;
+    $('saveBtn').disabled = true;
+    hideErr();
+    try {
+      await ready;
+      const res = await storeAdd(rec);
+      sheet.close();
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* abaikan */ }
+      toast(res.persisted ? 'Tersimpan · ' + nama : 'Tersimpan sementara. Unduh CSV sekarang.');
+    } catch (err) {
+      showErr(saveError(err));
+    } finally {
+      saving = false;
+      $('saveBtn').disabled = false;
+    }
+  });
+
+  /* ---------- pasang ---------- */
+  TYPES.forEach((t) => $('jenis').append(h('option', { value: t, text: t })));
+  $('jenis').prepend(h('option', { value: '', text: 'Pilih jenis usaha', disabled: '', selected: '' }));
+  drawRings();
+  renderGps();
+
+  $('gpsBtn').addEventListener('click', gpsToggle);
+  $('catatBtn').addEventListener('click', openSheet);
+  $('cancel').addEventListener('click', () => sheet.close());
+  $('toManual').addEventListener('click', () => { manual = true; renderCoord(); $('koor').focus(); });
+  $('toFix').addEventListener('click', () => { manual = false; renderCoord(); });
+  $('dlBtn').addEventListener('click', onDownload);
+  $('copyBtn').addEventListener('click', onCopy);
+  $('csvClose').addEventListener('click', () => { $('csvWrap').hidden = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && gps.watchId != null) requestWake();
+  });
+  setInterval(() => { if (gps.status === 'locked' || gps.status === 'searching') renderGps(); }, 1000);
+
+  if (canShareFiles()) $('shareBtn').hidden = false;
+  $('shareBtn').addEventListener('click', onShare);
+
+  /* ---------- pasang sebagai aplikasi ---------- */
+  let deferredInstall = null;
+  const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (!standalone) $('installBtn').hidden = false;
+  });
+  $('installBtn').addEventListener('click', async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch (e) { /* abaikan */ }
+    deferredInstall = null;
+    $('installBtn').hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { $('installBtn').hidden = true; $('iosHint').hidden = true; });
+  if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('iosHint').hidden = false;
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
